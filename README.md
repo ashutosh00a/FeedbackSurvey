@@ -1,70 +1,78 @@
-# Getting Started with Create React App
+# Feedback Survey App
 
-This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).
+React frontend with an Express + SQLite backend to collect feedback. Answers are stored per unique session and support adding new questions without code changes.
 
-## Available Scripts
+## Architecture
 
-In the project directory, you can run:
+- Frontend: React (CRA). Questions are defined in `src/data/questions.js`.
+- Backend: Node/Express with SQLite DB at `backend/survey.db`.
+- Data model:
+  - `kiosk_responses`: legacy JSON blob of a whole submission (kept for compatibility).
+  - `responses`: one row per submission (session + timestamp).
+  - `answers`: one row per question answer, linked to `responses`.
 
-### `npm start`
+## Prerequisites
 
-Runs the app in the development mode.\
-Open [http://localhost:3000](http://localhost:3000) to view it in your browser.
+- Node 18+
+- npm 8+
 
-The page will reload when you make changes.\
-You may also see any lint errors in the console.
+## Setup & Run (Development)
 
-### `npm test`
+1. Install dependencies (from project root):
+   - `npm install`
+2. Start backend (in a second terminal):
+   - `node backend/server.js`
+   - Runs on `http://localhost:3001`. DB file path is printed on start.
+3. Start frontend:
+   - `npm start`
+   - Opens `http://localhost:3000`. A proxy is configured to the backend.
 
-Launches the test runner in the interactive watch mode.\
-See the section about [running tests](https://facebook.github.io/create-react-app/docs/running-tests) for more information.
+## Adding/Editing Questions
 
-### `npm run build`
+Edit `src/data/questions.js`. The UI and storage adjust automatically.
+- Supported types: `rating` (with `min`/`max`) and `text`.
 
-Builds the app for production to the `build` folder.\
-It correctly bundles React in production mode and optimizes the build for the best performance.
+## API
 
-The build is minified and the filenames include the hashes.\
-Your app is ready to be deployed!
+- `POST /api/submit`
+  - Request body:
+    ```json
+    {
+      "sessionId": "string",
+      "timestamp": "ISO-8601 string",
+      "answers": {
+        "q1": { "questionId": "q1", "answer": 5, "timestamp": "...", "sessionId": "..." },
+        "q5": { "questionId": "q5", "answer": "text...", "timestamp": "...", "sessionId": "..." }
+      }
+    }
+    ```
+  - Behavior: stores in `kiosk_responses` and normalized `responses`/`answers` tables.
 
-See the section about [deployment](https://facebook.github.io/create-react-app/docs/deployment) for more information.
+- `GET /api/results`
+  - Returns rating aggregates per question and up to 20 most recent text feedback entries.
+  - Example response:
+    ```json
+    {
+      "ratings": [{ "question_id": "q1", "count": 12, "avg": 4.6, "min": 2, "max": 5 }],
+      "texts": [{ "question_id": "q5", "text": "great service", "timestamp": "2025-10-01T12:34:56.000Z" }]
+    }
+    ```
 
-### `npm run eject`
+## Inspecting the Database (Windows)
 
-**Note: this is a one-way operation. Once you `eject`, you can't go back!**
+DB file is `backend/survey.db`.
 
-If you aren't satisfied with the build tool and configuration choices, you can `eject` at any time. This command will remove the single build dependency from your project.
+- With SQLite CLI (install via `winget install SQLite.sqlite` or `choco install sqlite`):
+  - `sqlite3 .\backend\survey.db ".tables"`
+  - `sqlite3 .\backend\survey.db "SELECT COUNT(*) FROM kiosk_responses;"`
+  - `sqlite3 .\backend\survey.db "SELECT COUNT(*) FROM responses;"`
+  - `sqlite3 .\backend\survey.db "SELECT question_id, COUNT(*) cnt, ROUND(AVG(numeric_value),2) avg FROM answers WHERE numeric_value IS NOT NULL GROUP BY question_id;"`
 
-Instead, it will copy all the configuration files and the transitive dependencies (webpack, Babel, ESLint, etc) right into your project so you have full control over them. All of the commands except `eject` will still work, but they will point to the copied scripts so you can tweak them. At this point you're on your own.
+- With Node one-liner:
+  - `node -e "const sqlite=require('sqlite');const sqlite3=require('sqlite3');(async()=>{const db=await sqlite.open({filename:'backend/survey.db',driver:sqlite3.Database});console.log(await db.all('SELECT * FROM responses ORDER BY id DESC LIMIT 5'));process.exit(0);})()"`
 
-You don't have to ever use `eject`. The curated feature set is suitable for small and middle deployments, and you shouldn't feel obligated to use this feature. However we understand that this tool wouldn't be useful if you couldn't customize it when you are ready for it.
+## Production Notes
 
-## Learn More
-
-You can learn more in the [Create React App documentation](https://facebook.github.io/create-react-app/docs/getting-started).
-
-To learn React, check out the [React documentation](https://reactjs.org/).
-
-### Code Splitting
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/code-splitting](https://facebook.github.io/create-react-app/docs/code-splitting)
-
-### Analyzing the Bundle Size
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size](https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size)
-
-### Making a Progressive Web App
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app](https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app)
-
-### Advanced Configuration
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/advanced-configuration](https://facebook.github.io/create-react-app/docs/advanced-configuration)
-
-### Deployment
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/deployment](https://facebook.github.io/create-react-app/docs/deployment)
-
-### `npm run build` fails to minify
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify](https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify)
+- Serve the built frontend and API from the same origin or configure CORS accordingly.
+- The CRA dev proxy is for development only.
+- Ensure `backend/server.js` has write access to `backend/survey.db` on the server.
